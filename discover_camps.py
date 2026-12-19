@@ -332,20 +332,29 @@ def main():
             f"{camp['date']}"
         )
 
-    if accepted:
-        request_json(
-            f"{SUPABASE_URL}/rest/v1/opportunities",
-            {
-                "apikey": SUPABASE_KEY,
-                "Content-Type": "application/json",
-                "Prefer": "return=minimal"
-            },
-            accepted
-        )
-        print(f"Submitted {len(accepted)} listings for review.")
-    else:
-        print("No new listings to submit.")
+    submitted = 0
+    skipped = 0
 
+    for camp in accepted:
+        try:
+            request_json(
+                f"{SUPABASE_URL}/rest/v1/opportunities",
+                {
+                    "apikey": SUPABASE_KEY,
+                    "Content-Type": "application/json",
+                    "Prefer": "return=minimal"
+                },
+                camp
+            )
+            submitted += 1
+        except RuntimeError as error:
+            if str(error) == "API request failed: HTTP 409":
+                skipped += 1
+            else:
+                raise
+
+    print(f"Submitted {submitted} listings for review.")
+    print(f"Skipped {skipped} conflicting listings.")
 
 if __name__ == "__main__":
     main()
