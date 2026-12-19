@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 OPENAI_KEY = os.environ["OPENAI_API_KEY"]
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
-SUPABASE_KEY = os.environ["SUPABASE_PUBLISHABLE_KEY"]
+SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
 TODAY = date.today().isoformat()
 MAX_CAMPS = 10
