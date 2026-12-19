@@ -1,0 +1,40 @@
+
+name: Athlete Avenue Camp Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: athlete-avenue-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-camps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify camp listings
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python verify_camps.py
+
+      - name: Save verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-report
+          path: verification_report.json
+          retention-days: 7
