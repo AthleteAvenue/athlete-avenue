@@ -330,7 +330,7 @@ def main():
             f"{camp['date']}"
         )
 
-        if accepted:
+    if accepted:
         request_json(
             f"{SUPABASE_URL}/rest/v1/opportunities",
             {
@@ -343,7 +343,6 @@ def main():
         print(f"Submitted {len(accepted)} listings for review.")
     else:
         print("No new listings to submit.")
-
 
 
 if __name__ == "__main__":
