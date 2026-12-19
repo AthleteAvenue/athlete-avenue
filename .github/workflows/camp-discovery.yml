@@ -1,0 +1,39 @@
+
+name: Athlete Avenue Camp Discovery
+
+on:
+  schedule:
+    - cron: '0 12,13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: athlete-avenue-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover-camps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check local schedule
+        id: clock
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          HOUR=$(TZ=America/Chicago date +%H)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$HOUR" = "07" ]; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test automation
+        if: steps.clock.outputs.proceed == 'true'
+        run: |
+          echo "Athlete Avenue automation is working!"
+          echo "Camp discovery scheduler is ready."
