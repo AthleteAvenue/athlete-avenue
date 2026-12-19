@@ -2,8 +2,6 @@
 name: Athlete Avenue Camp Discovery
 
 on:
-  schedule:
-    - cron: '0 12,13 * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,21 +17,24 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Check local schedule
-        id: clock
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
-        run: |
-          HOUR=$(TZ=America/Chicago date +%H)
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$HOUR" = "07" ]; then
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Download repository
+        uses: actions/checkout@v4
 
-      - name: Test automation
-        if: steps.clock.outputs.proceed == 'true'
-        run: |
-          echo "Athlete Avenue automation is working!"
-          echo "Camp discovery scheduler is ready."
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run camp discovery
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: python discover_camps.py
+
+      - name: Save discovered camps
+        uses: actions/upload-artifact@v4
+        with:
+          name: discovered-camps
+          path: discovered_camps.json
+          retention-days: 7
