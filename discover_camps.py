@@ -44,7 +44,7 @@ def existing_camps():
     return request_json(
         SUPABASE_URL
         + "/rest/v1/opportunities"
-        + "?select=name,date,organizer&limit=1000",
+        + "?select=name,city,date,organizer&limit=1000",
         {
             "apikey": SUPABASE_KEY,
             "Accept": "application/json"
@@ -55,9 +55,11 @@ def existing_camps():
 def identity(camp):
     return (
         camp["name"].strip().lower(),
+        camp["city"].strip().lower(),
         camp["date"],
         camp["organizer"].strip().lower()
     )
+   
 
 
 def discover_camps(existing):
