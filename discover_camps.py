@@ -330,7 +330,20 @@ def main():
             f"{camp['date']}"
         )
 
-    print("TEST MODE: No database changes made.")
+        if accepted:
+        request_json(
+            f"{SUPABASE_URL}/rest/v1/opportunities",
+            {
+                "apikey": SUPABASE_KEY,
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal"
+            },
+            accepted
+        )
+        print(f"Submitted {len(accepted)} listings for review.")
+    else:
+        print("No new listings to submit.")
+
 
 
 if __name__ == "__main__":
