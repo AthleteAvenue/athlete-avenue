@@ -31,7 +31,8 @@ def request_json(url, headers, payload=None):
         with urllib.request.urlopen(
             request, timeout=180
         ) as response:
-            return json.loads(response.read())
+            body = response.read()
+            return json.loads(body) if body.strip() else None
 
     except urllib.error.HTTPError as error:
         raise RuntimeError(
