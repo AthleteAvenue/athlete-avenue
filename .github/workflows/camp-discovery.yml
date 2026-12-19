@@ -3,6 +3,8 @@ name: Athlete Avenue Camp Discovery
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 12 * * *'
 
 permissions:
   contents: read
