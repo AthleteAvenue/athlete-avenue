@@ -309,7 +309,8 @@ def main():
 
         known.add(key)
 
-        camp["status"] = "pending"
+        for field in ("id", "status", "created_at", "last_verified"):
+            camp.pop(field, None)
         accepted.append(camp)
 
     with open(
