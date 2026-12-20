@@ -12,7 +12,7 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
 
 TODAY = date.today().isoformat()
-MAX_CAMPS = 10
+MAX_CAMPS = 25
 
 
 def request_json(url, headers, payload=None):
@@ -66,24 +66,100 @@ def discover_camps(existing):
     prompt = f"""
     Today is {TODAY}.
 
-    Research upcoming Illinois youth sports
-    opportunities for Athlete Avenue.
 
-    Prioritize Peoria, East Peoria, Dunlap,
-    Washington, Morton, Pekin, Chillicothe,
-    and Metamora.
+    Search exclusively within Illinois.
+    Cover all 102 Illinois counties over time.
 
-    Also search Northern, Central and Southern
-    Illinois.
+    PRIORITY GEOGRAPHIC COVERAGE:
 
-    Include basketball, football, baseball,
-    softball, soccer, volleyball, wrestling,
-    gymnastics, cheerleading, swimming,
-    lacrosse, tennis, golf, hockey, martial
-    arts, track and field, and other sports.
+    Greater Peoria:
+    Peoria, East Peoria, Dunlap, Washington,
+    Morton, Pekin, Chillicothe, Metamora,
+    Bartonville, Germantown Hills, Brimfield,
+    Elmwood, Tremont, Eureka and surrounding areas.
 
-    Find camps, clinics, tryouts, leagues,
-    and youth training programs.
+    Northern Illinois:
+    Chicago, Aurora, Naperville, Rockford,
+    Joliet, Elgin, Evanston, DeKalb,
+    suburban and rural communities.
+
+    Central Illinois:
+    Bloomington, Normal, Springfield, Decatur,
+    Champaign, Urbana, Galesburg, Quincy,
+    Macomb and surrounding communities.
+
+    Southern Illinois:
+    Carbondale, Marion, Edwardsville,
+    Belleville, Mount Vernon, Collinsville,
+    Centralia and surrounding communities.
+
+    SPORTS COVERAGE:
+
+    Traditional sports:
+    Basketball, football, flag football,
+    baseball, softball, soccer, volleyball.
+
+    Individual sports:
+    Wrestling, tennis, golf, track and field,
+    cross-country, bowling, badminton,
+    table tennis, pickleball and disc golf.
+
+    Aquatic sports:
+    Swimming, diving, water polo,
+    rowing, kayaking and canoeing.
+
+    Gymnastics and performance:
+    Gymnastics, tumbling, cheerleading,
+    dance and competitive dance.
+
+    Combat sports:
+    Boxing, karate, taekwondo, judo,
+    Brazilian jiu-jitsu and martial arts.
+
+    Winter sports:
+    Ice hockey, figure skating, speed skating,
+    skiing, snowboarding and curling.
+
+    Specialty and emerging sports:
+    Fencing, archery, equestrian, cycling,
+    BMX, skateboarding, rock climbing,
+    lacrosse, rugby, cricket, field hockey,
+    handball, triathlon and other youth sports.
+
+    Inclusive sports:
+    Adaptive athletics, wheelchair sports,
+    Special Olympics youth programs,
+    deaf and hard-of-hearing sports,
+    and accessible recreational programs.
+
+    Actively prioritize underrepresented sports.
+    Do not concentrate results in Chicago or
+    traditional team sports alone.
+
+    Search park districts, recreation departments,
+    schools, universities, community colleges,
+    YMCAs, athletic clubs, independent trainers,
+    nonprofit organizations, sports associations,
+    specialty facilities and official registration
+    platforms.
+
+    Find camps, clinics, tryouts, recreational
+    leagues, travel teams, skill development,
+    beginner programs, seasonal training,
+    holiday camps and free community programs.
+
+    Include opportunities for all youth skill
+    levels, from beginners to advanced athletes.
+
+    Prioritize opportunities with open or
+    upcoming registration.
+
+    Exclude spectator events, adult-only programs,
+    expired registration and confirmed cancellations.
+
+    Return a diverse mix of sports and regions.
+    Never fabricate listings to meet a quota.
+
 
     Use official organizer websites and
     registration pages.
@@ -152,8 +228,8 @@ def discover_camps(existing):
             "model": "gpt-6-luna",
             "tools": [{"type": "web_search"}],
             "tool_choice": "required",
-            "max_tool_calls": 3,
-            "max_output_tokens": 6000,
+            "max_tool_calls": 10,
+            "max_output_tokens": 16000,
             "store": False,
             "input": prompt
         }
