@@ -1,12 +1,852 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Athlete Avenue | Admin</title><meta name="robots" content="noindex,nofollow"><style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f2;color:#14251d;font:15px system-ui,sans-serif}header{background:#10291e;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between}header strong{font-size:22px}header span{color:#b9e64b}main{max-width:1200px;margin:auto;padding:28px 20px}section,article{background:white;border:1px solid #dce3da;border-radius:12px;padding:20px;margin-bottom:16px}button,input,select{font:inherit;padding:10px;border:1px solid #ccd5ca;border-radius:7px}button{cursor:pointer;background:#b9e64b;color:#14251d;font-weight:650}button.secondary{background:white}button.danger{background:#fff;color:#a22}button:disabled{opacity:.5;cursor:wait}label{display:grid;gap:5px}form{display:grid;gap:12px}.fields,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.stats article{margin:0}.stats b{display:block;font-size:30px}.toolbar,.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.toolbar input{flex:1;min-width:180px}#login{max-width:440px;margin:50px auto}#message{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;min-width:800px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #e5e9e3;vertical-align:top}th{font-size:12px;text-transform:uppercase}small{color:#59695d}dialog{border:0;border-radius:14px;width:min(680px,95vw);max-height:90vh;overflow:auto;padding:24px}dialog::backdrop{background:#0008}[hidden]{display:none!important}h1,h2{margin-top:0}a{color:#245b38}</style></head><body><header><strong>ATHLETE <span>AVENUE</span> / Admin</strong><button id="logout" hidden>Sign out</button></header><main><p id="message" role="status"></p><section id="login"><h1>Administrator sign in</h1><form id="loginForm"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></section><div id="dashboard" hidden><h1>Opportunity manager</h1><p id="identity"></p><div class="stats" id="stats"></div><section><div class="toolbar"><input id="search" placeholder="Search name, sport, city or organizer" aria-label="Search listings"><select id="filter" aria-label="Filter status"><option value="all">All listings</option><option>pending</option><option>approved</option><option>rejected</option><option>expired</option></select><button id="refresh" class="secondary">Refresh</button><button id="add">+ Add opportunity</button></div><div style="overflow:auto"><table><thead><tr><th>Opportunity</th><th>Date</th><th>Location</th><th>Status</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table></div></section></div></main><dialog id="editor"><h2 id="editorTitle">Add opportunity</h2><form id="editForm"><div class="fields"><label>Name<input name="name" required maxlength="200"></label><label>Sport<input name="sport" required></label><label>Type<input name="type" required list="types"></label><label>City and venue<input name="city" required></label><label>Region<select name="region"><option>Northern Illinois</option><option>Central Illinois</option><option>Southern Illinois</option></select></label><label>Start date<input name="date" type="date" required></label><label>End date<input name="end" type="date"></label><label>Minimum age<input name="min" type="number" min="1" max="18" required></label><label>Maximum age<input name="max" type="number" min="1" max="18" required></label><label>Price ($)<input name="price" type="number" min="0" step=".01" required></label><label>Registration URL<input name="url" type="url"></label><label>Organizer<input name="organizer" required></label><label>Status<select name="status"><option>pending</option><option>approved</option><option>rejected</option></select></label></div><datalist id="types"><option>Camp</option><option>Clinic</option><option>Tryout</option><option>Training</option></datalist><p id="editError" role="alert"></p><div class="actions"><button>Save opportunity</button><button type="button" class="secondary" id="cancel">Cancel</button></div></form></dialog><script src="config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
-'use strict';const $=id=>document.getElementById(id);const msg=t=>{$('message').textContent=t};let db,items=[],editing=null,active=false;const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const expired=r=>(r.end||r.date)<today();function el(tag,t){const x=document.createElement(tag);x.textContent=t;return x}function btn(t,fn,cls='secondary'){const b=el('button',t);b.className=cls;b.onclick=fn;return b}function showLogin(){active=false;items=[];$('rows').replaceChildren();$('dashboard').hidden=true;$('logout').hidden=true;$('login').hidden=false;$('editor').close()}
-async function enter(){const {data,error}=await db.auth.getUser();if(error||!data.user){showLogin();return}const m=data.user.app_metadata||{};if(!(m.athlete_avenue_admin===true||m.athlete_avenue_admin==='true')){await db.auth.signOut();showLogin();msg('Access denied: administrator permission not confirmed.');return}active=true;$('identity').textContent=data.user.email;$('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;await load()}
-async function load(){if(!active)return;let all=[];for(let offset=0;;offset+=500){const {data,error}=await db.from('opportunities').select('*').order('created_at',{ascending:false}).order('id').range(offset,offset+499);if(error){msg('Unable to load listings: '+error.message);return}all.push(...data);if(data.length<500)break}if(!active)return;items=all;render();msg('Listings loaded.');}
-function render(){const stats=$('stats');stats.replaceChildren();for(const [name,n] of [['Total',items.length],['Pending',items.filter(r=>r.status==='pending').length],['Approved',items.filter(r=>r.status==='approved').length],['Rejected',items.filter(r=>r.status==='rejected').length],['Expired',items.filter(expired).length]]){const a=el('article','');a.append(el('small',name),el('b',n));stats.append(a)}const q=$('search').value.toLowerCase(),f=$('filter').value;const rows=$('rows');rows.replaceChildren();for(const r of items.filter(r=>(f==='all'||(f==='expired'?expired(r):r.status===f))&&[r.name,r.sport,r.city,r.organizer].join(' ').toLowerCase().includes(q))){const tr=el('tr','');const name=el('td','');name.append(el('strong',r.name),el('div',r.sport+' · '+r.type),el('small',r.organizer));const actions=el('td','');actions.className='actions';if(r.status!=='approved')actions.append(btn('Approve',()=>change(r,'approved')));if(r.status!=='rejected')actions.append(btn('Reject',()=>change(r,'rejected')));actions.append(btn('Edit',()=>openEditor(r)),btn('Delete',()=>remove(r),'danger'));tr.append(name,el('td',r.date+(r.end&&r.end!==r.date?' – '+r.end:'')),el('td',r.city+' · '+r.region),el('td',r.status+(expired(r)?' · expired':'')),actions);rows.append(tr)}if(!rows.children.length){const tr=el('tr',''),td=el('td','No matching listings.');td.colSpan=5;tr.append(td);rows.append(tr)}}
-async function change(r,status){if(!confirm(status+' listing: '+r.name+'?'))return;const {data,error}=await db.from('opportunities').update({status}).eq('id',r.id).select('id');if(error||!data?.length){msg('Update failed: '+(error?.message||'Permission denied or listing missing'));return}await load()}
-async function remove(r){if(!confirm('Permanently delete '+r.name+'?'))return;const {data,error}=await db.from('opportunities').delete().eq('id',r.id).select('id');if(error||!data?.length){msg('Delete failed: '+(error?.message||'Permission denied or listing missing'));return}await load()}
-function openEditor(r){editing=r?.id||null;const form=$('editForm');form.reset();$('editorTitle').textContent=r?'Edit opportunity':'Add opportunity';$('editError').textContent='';if(r)for(const input of form.elements){if(input.name)input.value=r[input.name]??''} $('editor').showModal()}
-$('editForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const r=Object.fromEntries(new FormData(form));for(const k of ['min','max','price'])r[k]=Number(r[k]);r.end=r.end||null;r.url=r.url||null;if(r.max<r.min||r.end&&r.end<r.date||r.url&&!/^https?:\/\//i.test(r.url)){ $('editError').textContent='Check age range, dates and registration URL.';return}const b=form.querySelector('button');b.disabled=true;try{const query=editing?db.from('opportunities').update(r).eq('id',editing):db.from('opportunities').insert(r);const {data,error}=await query.select('id');if(error||!data?.length){$('editError').textContent=error?.message||'Save not permitted';return}$('editor').close();await load()}finally{b.disabled=false}};
-$('loginForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(f)));f.elements.password.value='';if(error){msg(error.message);return}await enter()}finally{b.disabled=false}};$('logout').onclick=async()=>{await db.auth.signOut();showLogin();msg('Signed out.')};$('search').oninput=render;$('filter').onchange=render;$('refresh').onclick=load;$('add').onclick=()=>openEditor(null);$('cancel').onclick=()=>$('editor').close();try{db=window.supabase.createClient(window.AA_CONFIG.url,window.AA_CONFIG.key,{auth:{persistSession:false}});enter()}catch(e){msg('Configuration error: '+e.message)}
-</script></body></html>
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Athlete Avenue | Admin</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f2;color:#14251d;font:15px system-ui,sans-serif}
+header{background:#10291e;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header strong{font-size:22px}
+header span{color:#b9e64b}
+main{max-width:1400px;margin:auto;padding:28px 20px}
+section,article{background:white;border:1px solid #dce3da;border-radius:12px;padding:20px;margin-bottom:16px}
+button,input,select,textarea{font:inherit;padding:10px;border:1px solid #ccd5ca;border-radius:7px;min-width:0}
+button{cursor:pointer;background:#b9e64b;color:#14251d;font-weight:650}
+button.secondary{background:white}
+button.danger{background:white;color:#a22}
+button:disabled{opacity:.5;cursor:wait}
+label{display:grid;gap:5px}
+form{display:grid;gap:12px}
+.fields,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.stats article{margin:0}
+.stats b{display:block;font-size:30px}
+.stats{margin-bottom:20px}
+.toolbar,.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.toolbar input{flex:1;min-width:180px}
+#login{max-width:440px;margin:50px auto}
+#message{white-space:pre-wrap;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;min-width:1000px}
+th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #e5e9e3;vertical-align:top}
+th{font-size:12px;text-transform:uppercase}
+small{color:#59695d}
+dialog{border:0;border-radius:14px;width:min(900px,95vw);max-height:90vh;overflow:auto;padding:24px}
+dialog::backdrop{background:#0008}
+[hidden]{display:none!important}
+h1,h2{margin-top:0}
+a{color:#245b38}
+.warning{color:#946000;font-size:12px;margin-top:6px}
+.verified{color:#247344;font-size:12px}
+.tag{display:inline-block;padding:4px 8px;border-radius:5px;background:#eef1ec;font-size:12px}
+.wide{grid-column:1/-1}
+textarea{min-height:75px;resize:vertical}
+.check{display:flex;align-items:center;gap:8px}
+.check input{width:18px;height:18px}
+.links{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+#editError,#approveError{color:#a22}
+@media(max-width:600px){
+main{padding:16px 10px}
+header strong{font-size:17px}
+section{padding:12px}
+.fields{grid-template-columns:1fr}
+.stats{grid-template-columns:1fr 1fr}
+dialog{padding:16px}
+.toolbar>*{width:100%}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<strong>ATHLETE <span>AVENUE</span> / Admin</strong>
+<button id="logout" hidden>Sign out</button>
+</header>
+
+<main>
+
+<p id="message" role="status"></p>
+
+<section id="login">
+<h1>Administrator sign in</h1>
+<form id="loginForm">
+<label>Email
+<input name="email" type="email" autocomplete="username" required>
+</label>
+<label>Password
+<input name="password" type="password" autocomplete="current-password" required>
+</label>
+<button>Sign in</button>
+</form>
+</section>
+
+<div id="dashboard" hidden>
+
+<h1>Opportunity manager</h1>
+<p id="identity"></p>
+
+<div class="stats" id="stats"></div>
+
+<section>
+<div class="toolbar">
+
+<input id="search" placeholder="Search name, sport, city or organizer" aria-label="Search listings">
+
+<select id="filter" aria-label="Filter status">
+<option value="all">All listings</option>
+<option>pending</option>
+<option>approved</option>
+<option>rejected</option>
+<option>expired</option>
+</select>
+
+<select id="sportFilter" aria-label="Filter sport">
+<option value="">All sports</option>
+</select>
+
+<select id="regionFilter" aria-label="Filter region">
+<option value="">All regions</option>
+<option>Northern Illinois</option>
+<option>Central Illinois</option>
+<option>Southern Illinois</option>
+</select>
+
+<button id="refresh" class="secondary">Refresh</button>
+<button id="add">+ Add opportunity</button>
+
+</div>
+
+<p id="resultCount"></p>
+
+<div style="overflow:auto">
+<table>
+<thead>
+<tr>
+<th>Opportunity</th>
+<th>Date</th>
+<th>Location</th>
+<th>Price</th>
+<th>Status</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+</section>
+
+</div>
+</main>
+
+<dialog id="editor">
+<h2 id="editorTitle">Add opportunity</h2>
+
+<form id="editForm">
+<div class="fields">
+
+<label>Name
+<input name="name" required maxlength="200">
+</label>
+
+<label>Sport
+<input name="sport" required>
+</label>
+
+<label>Type
+<input name="type" required list="types">
+</label>
+
+<label>City
+<input name="city" required>
+</label>
+
+<label>Region
+<select name="region">
+<option>Northern Illinois</option>
+<option>Central Illinois</option>
+<option>Southern Illinois</option>
+</select>
+</label>
+
+<label>Organizer
+<input name="organizer" required>
+</label>
+
+<label>Street address
+<input name="address">
+</label>
+
+<label>ZIP code
+<input name="zip_code" inputmode="numeric" pattern="[0-9]{5}">
+</label>
+
+<label>Start date
+<input name="date" type="date" required>
+</label>
+
+<label>End date
+<input name="end" type="date">
+</label>
+
+<label>Minimum age
+<input name="min" type="number" min="1" max="18">
+</label>
+
+<label>Maximum age
+<input name="max" type="number" min="1" max="18">
+</label>
+
+<label>Grade eligibility
+<input name="grade_range" placeholder="Example: Grades 3-8">
+</label>
+
+<label>Minimum price ($)
+<input name="price" type="number" min="0" step=".01">
+</label>
+
+<label>Maximum price ($)
+<input name="price_max" type="number" min="0" step=".01">
+</label>
+
+<label>Registration deadline
+<input name="registration_deadline" type="date">
+</label>
+
+<label class="wide">Schedule details
+<textarea name="schedule_details"></textarea>
+</label>
+
+<label class="wide">Price details
+<textarea name="price_details"></textarea>
+</label>
+
+<label class="wide">Registration URL
+<input name="url" type="url">
+</label>
+
+<label class="wide">Official source URL
+<input name="source_url" type="url">
+</label>
+
+<div class="wide links" id="editorLinks"></div>
+
+<label>Status
+<select name="status">
+<option>pending</option>
+<option>approved</option>
+<option>rejected</option>
+</select>
+</label>
+
+<div>
+<small>Last verified</small>
+<p id="verifiedDate">Not verified</p>
+</div>
+
+<label class="wide check">
+<input type="checkbox" id="markVerified">
+I checked the official source and confirmed these details.
+</label>
+
+</div>
+
+<datalist id="types">
+<option>Camp</option>
+<option>Clinic</option>
+<option>Tryout</option>
+<option>Training</option>
+<option>League</option>
+<option>Recreational program</option>
+<option>Adaptive sports</option>
+</datalist>
+
+<p id="editError" role="alert"></p>
+
+<div class="actions">
+<button type="submit">Save opportunity</button>
+<button type="button" class="secondary" id="cancel">Cancel</button>
+</div>
+
+</form>
+</dialog>
+
+<dialog id="approvalDialog">
+<h2>Verify and approve</h2>
+<p id="approvalName"></p>
+<div id="approvalDetails"></div>
+<p id="approvalWarnings" class="warning"></p>
+<div id="approvalLinks" class="links"></div>
+
+<p>
+<label class="check">
+<input type="checkbox" id="confirmVerified">
+I reviewed the official source and confirmed this opportunity is accurate.
+</label>
+</p>
+
+<p id="approveError" role="alert"></p>
+
+<div class="actions">
+<button id="confirmApproval">Approve listing</button>
+<button id="cancelApproval" class="secondary">Cancel</button>
+</div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+'use strict';
+
+const $=id=>document.getElementById(id);
+const msg=t=>{$('message').textContent=t};
+
+let db,items=[],editing=null,approving=null,active=false;
+
+const today=()=>new Intl.DateTimeFormat('en-CA',{
+timeZone:'America/Chicago',
+year:'numeric',
+month:'2-digit',
+day:'2-digit'
+}).format(new Date());
+
+const expired=r=>Boolean(r.end||r.date)&&(r.end||r.date)<today();
+
+const closed=r=>Boolean(r.registration_deadline)&&r.registration_deadline<today();
+
+const money=n=>new Intl.NumberFormat('en-US',{
+style:'currency',
+currency:'USD'
+}).format(n);
+
+function priceText(r){
+if(r.price==null){
+return r.price_max==null?'Not published':'Up to '+money(r.price_max);
+}
+if(r.price_max!=null&&r.price_max!==r.price){
+return money(r.price)+' – '+money(r.price_max);
+}
+return Number(r.price)===0?'Free':money(r.price);
+}
+
+function el(tag,t=''){
+const x=document.createElement(tag);
+x.textContent=t;
+return x;
+}
+
+function btn(t,fn,cls='secondary'){
+const b=el('button',t);
+b.type='button';
+b.className=cls;
+b.onclick=fn;
+return b;
+}
+
+function safeURL(value){
+try{
+const u=new URL(value);
+return ['http:','https:'].includes(u.protocol)?u.href:null;
+}catch{return null}
+}
+
+function link(label,url){
+const safe=safeURL(url);
+if(!safe)return null;
+const a=el('a',label);
+a.href=safe;
+a.target='_blank';
+a.rel='noopener noreferrer';
+return a;
+}
+
+function addLinks(container,r){
+container.replaceChildren();
+for(const [label,url] of [
+['Registration',r.url],
+['Official source',r.source_url]
+]){
+const a=link(label,url);
+if(a)container.append(a);
+}
+}
+
+function normalize(s){
+return String(s??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+}
+
+function duplicate(r){
+return items.some(o=>
+o.id!==r.id&&
+o.status!=='rejected'&&
+o.date===r.date&&
+normalize(o.city)===normalize(r.city)&&
+normalize(o.organizer)===normalize(r.organizer)&&
+normalize(o.name)===normalize(r.name)
+);
+}
+
+function missing(r){
+const list=[];
+if(!r.address)list.push('address');
+if(!r.zip_code)list.push('ZIP');
+if(r.price==null)list.push('price');
+if(!r.grade_range&&(r.min==null||r.max==null))list.push('eligibility');
+if(!r.schedule_details)list.push('schedule');
+if(!safeURL(r.url))list.push('registration link');
+if(!safeURL(r.source_url))list.push('official source');
+return list;
+}
+
+function warnings(r){
+const result=[];
+const m=missing(r);
+if(m.length)result.push('Missing: '+m.join(', '));
+if(duplicate(r))result.push('Potential duplicate');
+if(expired(r))result.push('Opportunity expired');
+if(closed(r))result.push('Registration deadline passed');
+return result;
+}
+
+function showLogin(){
+active=false;
+items=[];
+editing=null;
+approving=null;
+$('rows').replaceChildren();
+$('dashboard').hidden=true;
+$('logout').hidden=true;
+$('login').hidden=false;
+$('editor').close();
+$('approvalDialog').close();
+}
+
+async function enter(){
+const {data,error}=await db.auth.getUser();
+
+if(error||!data.user){
+showLogin();
+return;
+}
+
+const m=data.user.app_metadata||{};
+
+if(!(m.athlete_avenue_admin===true||
+m.athlete_avenue_admin==='true')){
+await db.auth.signOut();
+showLogin();
+msg('Access denied: administrator permission not confirmed.');
+return;
+}
+
+active=true;
+$('identity').textContent=data.user.email;
+$('login').hidden=true;
+$('dashboard').hidden=false;
+$('logout').hidden=false;
+
+await load();
+}
+
+async function load(){
+if(!active)return;
+
+let all=[];
+
+for(let offset=0;;offset+=500){
+const {data,error}=await db.from('opportunities')
+.select('*')
+.order('created_at',{ascending:false})
+.order('id')
+.range(offset,offset+499);
+
+if(error){
+msg('Unable to load listings: '+error.message);
+return;
+}
+
+all.push(...data);
+if(data.length<500)break;
+}
+
+if(!active)return;
+
+items=all;
+
+const previous=$('sportFilter').value;
+$('sportFilter').replaceChildren(new Option('All sports',''));
+
+for(const sport of [...new Set(items.map(r=>r.sport).filter(Boolean))].sort()){
+$('sportFilter').append(new Option(sport,sport));
+}
+
+$('sportFilter').value=previous;
+if($('sportFilter').selectedIndex<0)$('sportFilter').value='';
+
+render();
+msg('Listings loaded.');
+}
+
+function render(){
+const stats=$('stats');
+stats.replaceChildren();
+
+for(const [name,n] of [
+['Total',items.length],
+['Pending',items.filter(r=>r.status==='pending').length],
+['Approved',items.filter(r=>r.status==='approved').length],
+['Rejected',items.filter(r=>r.status==='rejected').length],
+['Expired',items.filter(expired).length],
+['Unverified',items.filter(r=>!r.last_verified&&r.status!=='rejected').length]
+]){
+const a=el('article');
+a.append(el('small',name),el('b',n));
+stats.append(a);
+}
+
+const q=$('search').value.toLowerCase();
+const f=$('filter').value;
+const sport=$('sportFilter').value;
+const region=$('regionFilter').value;
+
+const filtered=items.filter(r=>
+(f==='all'||(f==='expired'?expired(r):r.status===f))&&
+(!sport||r.sport===sport)&&
+(!region||r.region===region)&&
+[r.name,r.sport,r.city,r.organizer].join(' ').toLowerCase().includes(q)
+);
+
+$('resultCount').textContent=filtered.length+' opportunities shown';
+
+const rows=$('rows');
+rows.replaceChildren();
+
+for(const r of filtered){
+
+const tr=el('tr');
+const name=el('td');
+
+name.append(
+el('strong',r.name),
+el('div',r.sport+' · '+r.type),
+el('small',r.organizer)
+);
+
+const links=el('div');
+links.className='links';
+addLinks(links,r);
+name.append(links);
+
+for(const w of warnings(r)){
+const p=el('div',w);
+p.className='warning';
+name.append(p);
+}
+
+const status=el('td');
+status.append(el('div',r.status+(expired(r)?' · expired':'')));
+
+const v=el('div',r.last_verified?
+'Verified '+String(r.last_verified).slice(0,10):
+'Not verified');
+
+v.className=r.last_verified?'verified':'warning';
+status.append(v);
+
+const actions=el('td');
+actions.className='actions';
+
+if(r.status!=='approved'){
+actions.append(btn('Approve',()=>openApproval(r)));
+}
+
+if(r.status!=='rejected'){
+actions.append(btn('Reject',()=>change(r,'rejected')));
+}
+
+actions.append(
+btn('Edit',()=>openEditor(r)),
+btn('Delete',()=>remove(r),'danger')
+);
+
+tr.append(
+name,
+el('td',r.date+(r.end&&r.end!==r.date?' – '+r.end:'')),
+el('td',r.city+' · '+r.region),
+el('td',priceText(r)),
+status,
+actions
+);
+
+rows.append(tr);
+}
+
+if(!rows.children.length){
+const tr=el('tr');
+const td=el('td','No matching listings.');
+td.colSpan=6;
+tr.append(td);
+rows.append(tr);
+}
+}
+
+function openApproval(r){
+if(!active)return;
+
+approving=r;
+$('approvalName').textContent=r.name;
+$('approvalDetails').textContent=
+r.date+' | '+r.city+' | '+priceText(r);
+
+$('approvalWarnings').textContent=warnings(r).join(' · ');
+$('approveError').textContent='';
+$('confirmVerified').checked=false;
+
+addLinks($('approvalLinks'),r);
+$('approvalDialog').showModal();
+}
+
+$('confirmApproval').onclick=async()=>{
+if(!active||!approving)return;
+
+const r=approving;
+
+if(!$('confirmVerified').checked){
+$('approveError').textContent='Confirm verification before approving.';
+return;
+}
+
+if(expired(r)||closed(r)){
+$('approveError').textContent='This opportunity or registration has expired.';
+return;
+}
+
+if(!safeURL(r.source_url)||!safeURL(r.url)){
+$('approveError').textContent='Add valid official source and registration links first.';
+return;
+}
+
+if(duplicate(r)){
+$('approveError').textContent='Resolve the potential duplicate first.';
+return;
+}
+
+const b=$('confirmApproval');
+b.disabled=true;
+
+try{
+const {data,error}=await db.from('opportunities')
+.update({
+status:'approved',
+last_verified:new Date().toISOString()
+})
+.eq('id',r.id)
+.select('id');
+
+if(error||!data?.length){
+$('approveError').textContent=error?.message||'Approval not permitted.';
+return;
+}
+
+$('approvalDialog').close();
+approving=null;
+await load();
+}finally{b.disabled=false}
+};
+
+$('cancelApproval').onclick=()=>$('approvalDialog').close();
+
+async function change(r,status){
+if(!active)return;
+if(status==='approved'){openApproval(r);return}
+
+if(!confirm(status+' listing: '+r.name+'?'))return;
+
+const {data,error}=await db.from('opportunities')
+.update({status})
+.eq('id',r.id)
+.select('id');
+
+if(error||!data?.length){
+msg('Update failed: '+(error?.message||'Permission denied or listing missing'));
+return;
+}
+
+await load();
+}
+
+async function remove(r){
+if(!active)return;
+
+if(!confirm('Permanently delete '+r.name+'?'))return;
+
+const {data,error}=await db.from('opportunities')
+.delete()
+.eq('id',r.id)
+.select('id');
+
+if(error||!data?.length){
+msg('Delete failed: '+(error?.message||'Permission denied or listing missing'));
+return;
+}
+
+await load();
+}
+
+function openEditor(r){
+if(!active)return;
+
+editing=r?.id||null;
+const form=$('editForm');
+
+form.reset();
+
+$('editorTitle').textContent=r?'Edit opportunity':'Add opportunity';
+$('editError').textContent='';
+$('markVerified').checked=false;
+$('verifiedDate').textContent=r?.last_verified?
+String(r.last_verified).slice(0,10):'Not verified';
+
+if(r){
+for(const input of form.elements){
+if(input.name)input.value=r[input.name]??'';
+}
+}
+
+addLinks($('editorLinks'),r||{});
+
+$('editor').showModal();
+}
+
+$('editForm').onsubmit=async e=>{
+e.preventDefault();
+if(!active)return;
+
+const form=e.currentTarget;
+const r=Object.fromEntries(new FormData(form));
+
+for(const k of ['min','max','price','price_max']){
+r[k]=r[k]===''?null:Number(r[k]);
+}
+
+for(const k of [
+'end','address','zip_code','grade_range',
+'schedule_details','price_details',
+'registration_deadline','url','source_url'
+]){
+r[k]=r[k]?.trim()||null;
+}
+
+if(
+(r.min!=null&&r.max!=null&&r.max<r.min)||
+(r.price!=null&&r.price_max!=null&&r.price_max<r.price)||
+(r.end&&r.end<r.date)||
+(r.url&&!safeURL(r.url))||
+(r.source_url&&!safeURL(r.source_url))
+){
+$('editError').textContent='Check ages, prices, dates and website links.';
+return;
+}
+
+if($('markVerified').checked&&!safeURL(r.source_url)){
+$('editError').textContent='An official source is required to record verification.';
+return;
+}
+
+if(r.status==='approved'){
+if(!$('markVerified').checked){
+$('editError').textContent='Verify the details before saving an approved listing.';
+return;
+}
+
+if(expired(r)||closed(r)||!safeURL(r.url)||!safeURL(r.source_url)){
+$('editError').textContent='Check expiration dates and official links before approving.';
+return;
+}
+
+if(duplicate({...r,id:editing})){
+$('editError').textContent='Resolve the potential duplicate before approving.';
+return;
+}
+}
+
+r.last_verified=$('markVerified').checked?
+new Date().toISOString():null;
+
+const b=form.querySelector('button[type="submit"]');
+b.disabled=true;
+
+try{
+const query=editing?
+db.from('opportunities').update(r).eq('id',editing):
+db.from('opportunities').insert(r);
+
+const {data,error}=await query.select('id');
+
+if(error||!data?.length){
+$('editError').textContent=error?.message||'Save not permitted';
+return;
+}
+
+$('editor').close();
+await load();
+
+}finally{b.disabled=false}
+};
+
+$('loginForm').onsubmit=async e=>{
+e.preventDefault();
+
+const f=e.currentTarget;
+const b=f.querySelector('button');
+b.disabled=true;
+
+try{
+const {error}=await db.auth.signInWithPassword(
+Object.fromEntries(new FormData(f))
+);
+
+f.elements.password.value='';
+
+if(error){
+msg(error.message);
+return;
+}
+
+await enter();
+
+}finally{b.disabled=false}
+};
+
+$('logout').onclick=async()=>{
+await db.auth.signOut();
+showLogin();
+msg('Signed out.');
+};
+
+$('search').oninput=render;
+$('filter').onchange=render;
+$('sportFilter').onchange=render;
+$('regionFilter').onchange=render;
+$('refresh').onclick=load;
+$('add').onclick=()=>openEditor(null);
+$('cancel').onclick=()=>$('editor').close();
+
+try{
+db=window.supabase.createClient(
+window.AA_CONFIG.url,
+window.AA_CONFIG.key,
+{auth:{persistSession:false}}
+);
+enter();
+}catch(e){
+msg('Configuration error: '+e.message);
+}
+
+</script>
+</body>
+</html>
