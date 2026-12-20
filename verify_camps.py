@@ -1,4 +1,3 @@
-
 import os
 import json
 import urllib.request
@@ -10,7 +9,8 @@ OPENAI_KEY = os.environ["OPENAI_API_KEY"].strip()
 SUPABASE_URL = os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"].strip()
 
-MAX_REVIEW = 10
+MAX_REVIEW = 25
+AUTO_PUBLISH = os.getenv("AA_AUTO_PUBLISH", "false").lower() == "true"
 MODEL = "gpt-6-luna"
 
 NOW = datetime.now(timezone.utc)
@@ -130,7 +130,7 @@ def eligible_for_review(camp):
     if camp.get("status") != "pending":
         return False
 
-    if camp.get("date", "") < TODAY:
+    if not camp.get("date") or (camp.get("end") or camp["date"]) < TODAY:
         return False
 
     if camp.get("verification_status") in (
@@ -138,7 +138,7 @@ def eligible_for_review(camp):
     ):
         return False
 
-    if camp.get("verification_attempts", 0) >= 3:
+    if (camp.get("verification_attempts") or 0) >= 3:
         return False
 
     next_review = camp.get("next_review_at")
@@ -205,6 +205,12 @@ def verify_camp(camp, existing):
     - No unresolved date or location conflicts.
     - No known cancellation.
     - No unresolved duplicate.
+    - Confirm the stored essential facts match the source,
+      not merely that the event exists.
+    - Use needs_review for any essential mismatch,
+      including non-youth eligibility.
+    - Identify every unsupported populated optional
+      field in clear_fields.
 
     OPTIONAL:
     - Pricing
@@ -336,7 +342,7 @@ def verify_camp(camp, existing):
     source = review.get("official_source") or ""
     evidence = review.get("evidence")
 
-    all_source_urls = cited_urls | researched_urls
+    all_source_urls = cited_urls
 
     source_confirmed = (
         isinstance(source, str)
@@ -397,7 +403,7 @@ def verify_camp(camp, existing):
 
 
 def save_review(camp, review):
-    attempts = camp.get("verification_attempts", 0) + 1
+    attempts = (camp.get("verification_attempts") or 0) + 1
     decision = review["decision"]
 
     verification_status = decision
@@ -425,15 +431,53 @@ def save_review(camp, review):
         )
     }
 
-    # Test mode:
-    # Save verification results only.
-    # Do not publish or alter public listing details.
+    # Automatic publishing is opt-in.
+    # Incomplete or conflicting records stay pending.
+    # No automatic deletion or clearing of listing fields.
+
+    required = (
+        "name", "sport", "type", "city",
+        "region", "date", "organizer",
+        "address", "zip_code", "url"
+    )
+
+    complete = all(camp.get(k) for k in required)
+
+    eligibility = bool(camp.get("grade_range")) or (
+        camp.get("min") is not None
+        and camp.get("max") is not None
+        and 1 <= camp["min"] <= camp["max"] <= 18
+    )
+
+    price = camp.get("price")
+
+    if (
+        AUTO_PUBLISH
+        and decision == "verified"
+        and review.get("source_confirmed")
+        and not review.get("clear_fields")
+        and complete
+        and eligibility
+        and isinstance(price, (int, float))
+        and price >= 0
+        and camp.get("date", "") >= TODAY
+        and camp.get("region") in (
+            "Northern Illinois",
+            "Central Illinois",
+            "Southern Illinois"
+        )
+        and normalize_url(camp.get("source_url"))
+        == normalize_url(review.get("official_source"))
+    ):
+        updates["status"] = "approved"
+        updates["last_verified"] = TODAY
+        print("Auto-approved: " + camp["name"])
 
     update_listing(camp["id"], updates)
 
 
 def main():
-    print("Starting Athlete Avenue verification V3...")
+    print("Starting Athlete Avenue verification V4...")
 
     existing = get_listings()
 
@@ -449,7 +493,7 @@ def main():
 
     eligible.sort(
         key=lambda camp: (
-            camp.get("verification_attempts", 0),
+            (camp.get("verification_attempts") or 0),
             camp.get("date", ""),
             camp["id"]
         )
@@ -515,7 +559,12 @@ def main():
 
     print(f"Sources confirmed: {confirmed}")
     print(f"Errors: {errors}")
-    print("Automatic publishing: DISABLED")
+
+    print(
+        "Automatic publishing: "
+        + ("ENABLED" if AUTO_PUBLISH else "DISABLED")
+    )
+
     print("Verification run finished.")
 
     if errors:
