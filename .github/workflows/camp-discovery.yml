@@ -4,7 +4,8 @@ name: Athlete Avenue Camp Discovery
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 12 * * *'
+    - cron: '0 6 * * *'
+      timezone: 'America/Chicago'
 
 permissions:
   contents: read
