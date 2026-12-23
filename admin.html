@@ -9,14 +9,14 @@
 
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f4f6f2;color:#14251d;font:15px system-ui,sans-serif}
-header{background:#10291e;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px}
+body{margin:0;background:#f5f5f5;color:#171717;font:15px system-ui,sans-serif}
+header{background:#141414;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header strong{font-size:22px}
-header span{color:#b9e64b}
+header span{color:#ff6500}
 main{max-width:1400px;margin:auto;padding:28px 20px}
 section,article{background:white;border:1px solid #dce3da;border-radius:12px;padding:20px;margin-bottom:16px}
 button,input,select,textarea{font:inherit;padding:10px;border:1px solid #ccd5ca;border-radius:7px;min-width:0}
-button{cursor:pointer;background:#b9e64b;color:#14251d;font-weight:650}
+button{cursor:pointer;background:#ff6500;color:#171717;font-weight:650}
 button.secondary{background:white}
 button.danger{background:white;color:#a22}
 button:disabled{opacity:.5;cursor:wait}
@@ -57,7 +57,7 @@ section{padding:12px}
 dialog{padding:16px}
 .toolbar>*{width:100%}
 }
-</style>
+.queue{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.queue button{background:white}.queue button.selected{background:#ff6500}.evidence{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f5;padding:12px;border-radius:8px}.stats article{border-top:3px solid #ff6500} td .actions{display:flex} </style>
 </head>
 
 <body>
@@ -120,7 +120,7 @@ dialog{padding:16px}
 
 </div>
 
-<p id="resultCount"></p>
+<div class="queue" id="queues"></div><div class="toolbar"><label class="check"><input type="checkbox" id="selectReady">Select eligible visible listings</label><button id="bulkApprove">Approve selected (0)</button></div><p id="resultCount"></p>
 
 <div style="overflow:auto">
 <table>
@@ -296,7 +296,7 @@ I reviewed the official source and confirmed this opportunity is accurate.
 </div>
 </dialog>
 
-<script src="config.js"></script>
+<dialog id="reviewDialog"><h2>Verification evidence</h2><div id="reviewBody"></div><p id="reviewError" role="alert"></p><button id="closeReview" class="secondary">Close</button></dialog><script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
@@ -414,6 +414,7 @@ return result;
 
 function showLogin(){
 active=false;
+selected.clear();
 items=[];
 editing=null;
 approving=null;
@@ -491,6 +492,22 @@ render();
 msg('Listings loaded.');
 }
 
+
+let queue='all', selected=new Set(), busy=false;
+function evidence(r){let e=r.verification_evidence; if(typeof e==='string'){try{e=JSON.parse(e)}catch{return {}}}return e&&typeof e==='object'&&!Array.isArray(e)?e:{}}
+function proposals(r){const e=evidence(r);return Array.isArray(e.suggested_updates)?e.suggested_updates:[]}
+function clears(r){const e=evidence(r);return Array.isArray(e.clear_fields)?e.clear_fields:[]}
+function outside(r){return /\b(out.of.state|not illinois|peoria, arizona|peoria, az|zip 85382|outside illinois)\b/i.test([r.verification_reason,evidence(r).reason].join(' ')) || (r.zip_code&& !/^6[012]\d{3}$/.test(String(r.zip_code)))}
+function ready(r){const e=evidence(r);return r.status==='pending'&&r.verification_status==='verified'&&e.verification_version===5&&e.source_confirmed===true&&!proposals(r).length&&!clears(r).length&&!outside(r)&&!duplicate(r)&&!r.duplicate_of&&!expired(r)&&!closed(r)&&['name','sport','type','city','organizer','address','zip_code'].every(k=>String(r[k]??'').trim())&&['Northern Illinois','Central Illinois','Southern Illinois'].includes(r.region)&&safeURL(r.url)&&safeURL(r.source_url)&&safeURL(r.source_url)===safeURL(e.official_source)&&r.price!=null&&Number(r.price)>=0&&(r.price_max==null||Number(r.price_max)>=Number(r.price))&&(r.grade_range||(r.min!=null&&r.max!=null&&r.min>=1&&r.max<=18&&r.min<=r.max))}
+function bucket(r){if(r.status!=='pending')return 'other';if(outside(r))return 'outside';if(r.verification_status==='duplicate'||r.duplicate_of)return 'duplicate';if(ready(r))return 'ready';if(proposals(r).length||clears(r).length)return 'corrections';if(r.verification_status)return 'attention';return 'unreviewed'}
+const queueNames={all:'All listings',ready:'Ready for approval',corrections:'Suggested corrections',attention:'Needs attention',outside:'Location flagged',duplicate:'Duplicates',unreviewed:'Awaiting verification'};
+function queueUI(){const root=$('queues');root.replaceChildren();for(const [k,label] of Object.entries(queueNames)){const b=btn(label+' ('+items.filter(r=>k==='all'||bucket(r)===k).length+')',()=>{queue=k;selected.clear();$('filter').value='all';render()});if(k===queue)b.classList.add('selected');root.append(b)} $('bulkApprove').textContent='Approve selected ('+selected.size+')';$('bulkApprove').disabled=busy||!selected.size;}
+function openReview(r){const e=evidence(r), root=$('reviewBody');root.replaceChildren(el('h3',r.name),el('p',r.verification_reason||e.reason||'No automated review recorded.'));const a=link('Verification source',e.official_source);if(a)root.append(a);for(const fact of Array.isArray(e.evidence)?e.evidence:[]){const p=el('p',typeof fact==='string'?fact:fact.fact||JSON.stringify(fact));p.className='evidence';root.append(p)}for(const p of proposals(r)){const box=el('article');box.append(el('strong',String(p.field)),el('p','Current: '+String(r[p.field]??'Not published')),el('p','Suggested: '+String(p.value)),el('p',String(p.evidence||'')));const a=link('Supporting source',p.source_url);if(a)box.append(a);if(r.status==='pending'&&!outside(r)&&safeURL(p.source_url)&&['name','sport','type','city','region','date','end','organizer','address','zip_code','min','max','grade_range','price','price_max','registration_deadline','schedule_details','price_details','url','source_url'].includes(p.field)){box.append(btn('Review correction in editor',()=>{$('reviewDialog').close();openEditor(r);const input=$('editForm').elements.namedItem(p.field);if(input)input.value=p.value??'';}))}root.append(box)}if(clears(r).length)root.append(el('p','Fields flagged for removal or correction: '+clears(r).join(', ')));$('reviewDialog').showModal()}
+$('closeReview').onclick=()=>$('reviewDialog').close();
+$('selectReady').onchange=()=>{for(const r of items.filter(matches).filter(ready)){if($('selectReady').checked)selected.add(r.id);else selected.delete(r.id)}render()};
+$('bulkApprove').onclick=async()=>{if(!active||busy)return;const ids=[...selected];if(!ids.length||!confirm('Publish '+ids.length+' selected listings? Confirm you reviewed their official sources and eligibility.'))return;busy=true;let count=0,failed=[];try{for(const id of ids){const old=items.find(r=>r.id===id);const {data:r,error}=await db.from('opportunities').select('*').eq('id',id).single();if(error||!r||!ready(r)||JSON.stringify(r)!==JSON.stringify(old)){failed.push(id);continue}const {data,error:err}=await db.from('opportunities').update({status:'approved',last_verified:new Date().toISOString()}).eq('id',id).eq('status','pending').eq('verification_status','verified').eq('last_reviewed_at',r.last_reviewed_at).select('id');if(err||!data?.length)failed.push(id);else count++} }finally{busy=false;selected.clear();await load();msg(count+' approved. '+failed.length+' skipped or failed.')}};
+function matches(r){const f=$('filter').value;return (queue==='all'||bucket(r)===queue)&&(f==='all'||(f==='expired'?expired(r):r.status===f))&&(!$('sportFilter').value||r.sport===$('sportFilter').value)&&(!$('regionFilter').value||r.region===$('regionFilter').value)&&[r.name,r.sport,r.city,r.organizer].join(' ').toLowerCase().includes($('search').value.toLowerCase())}
+
 function render(){
 const stats=$('stats');
 stats.replaceChildren();
@@ -513,13 +530,7 @@ const f=$('filter').value;
 const sport=$('sportFilter').value;
 const region=$('regionFilter').value;
 
-const filtered=items.filter(r=>
-(f==='all'||(f==='expired'?expired(r):r.status===f))&&
-(!sport||r.sport===sport)&&
-(!region||r.region===region)&&
-[r.name,r.sport,r.city,r.organizer].join(' ').toLowerCase().includes(q)
-);
-
+const filtered=items.filter(matches); selected=new Set([...selected].filter(id=>filtered.some(r=>r.id===id&&ready(r))));queueUI();const eligible=filtered.filter(ready);$('selectReady').checked=eligible.length>0&&eligible.every(r=>selected.has(r.id));
 $('resultCount').textContent=filtered.length+' opportunities shown';
 
 const rows=$('rows');
@@ -528,7 +539,7 @@ rows.replaceChildren();
 for(const r of filtered){
 
 const tr=el('tr');
-const name=el('td');
+const name=el('td');if(ready(r)){const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(r.id);c.setAttribute('aria-label','Select '+r.name);c.onchange=()=>{if(c.checked)selected.add(r.id);else selected.delete(r.id);render()};name.append(c)}
 
 name.append(
 el('strong',r.name),
@@ -558,9 +569,9 @@ v.className=r.last_verified?'verified':'warning';
 status.append(v);
 
 const actions=el('td');
-actions.className='actions';
+actions.className='actions';if(r.verification_status)actions.append(btn('Evidence / corrections',()=>openReview(r)));status.append(el('div',queueNames[bucket(r)]||r.verification_status||''));
 
-if(r.status!=='approved'){
+if(r.status!=='approved'&&!outside(r)){
 actions.append(btn('Approve',()=>openApproval(r)));
 }
 
@@ -620,7 +631,7 @@ $('approveError').textContent='Confirm verification before approving.';
 return;
 }
 
-if(expired(r)||closed(r)){
+if(outside(r)||expired(r)||closed(r)){
 $('approveError').textContent='This opportunity or registration has expired.';
 return;
 }
@@ -763,7 +774,7 @@ $('editError').textContent='Verify the details before saving an approved listing
 return;
 }
 
-if(expired(r)||closed(r)||!safeURL(r.url)||!safeURL(r.source_url)){
+if(outside({...r,verification_reason:items.find(x=>x.id===editing)?.verification_reason})||expired(r)||closed(r)||!safeURL(r.url)||!safeURL(r.source_url)){
 $('editError').textContent='Check expiration dates and official links before approving.';
 return;
 }
@@ -774,6 +785,7 @@ return;
 }
 }
 
+if(editing){r.verification_status=null;r.verification_reason=null;r.verification_evidence=null;r.verification_attempts=0;r.last_reviewed_at=null;r.next_review_at=null;r.duplicate_of=null;}
 r.last_verified=$('markVerified').checked?
 new Date().toISOString():null;
 
