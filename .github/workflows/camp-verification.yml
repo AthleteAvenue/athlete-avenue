@@ -3,6 +3,9 @@ name: Athlete Avenue Camp Verification
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 7 * * *'
+      timezone: 'America/Chicago'
 
 permissions:
   contents: read
@@ -30,6 +33,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          AA_AUTO_PUBLISH: 'false'
         run: python verify_camps.py
 
       - name: Save verification report
