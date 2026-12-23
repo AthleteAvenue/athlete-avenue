@@ -1,4 +1,7 @@
 import os
+import re
+from difflib import SequenceMatcher
+from zoneinfo import ZoneInfo
 import json
 import urllib.request
 import urllib.parse
@@ -10,11 +13,12 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"].strip()
 
 MAX_REVIEW = 25
-AUTO_PUBLISH = os.getenv("AA_AUTO_PUBLISH", "false").lower() == "true"
+AUTO_PUBLISH = False  # V5 trial: never publish
+MODEL_VERSION = 5
 MODEL = "gpt-6-luna"
 
 NOW = datetime.now(timezone.utc)
-TODAY = NOW.date().isoformat()
+TODAY = NOW.astimezone(ZoneInfo("America/Chicago")).date().isoformat()
 
 OPTIONAL_FIELDS = {
     "address", "zip_code", "county",
@@ -58,6 +62,22 @@ def normalize(value):
     return str(value or "").strip().lower()
 
 
+PEORIA = {"peoria", "east peoria", "dunlap", "washington", "morton", "pekin", "chillicothe", "metamora"}
+CORRECTION_FIELDS = OPTIONAL_FIELDS | {"name", "sport", "type", "city", "region", "date", "end", "organizer", "source_url"}
+
+def city_key(value):
+    return normalize(value).split(",")[0].strip()
+
+def possible_match(camp, item):
+    if str(camp.get("id")) == str(item.get("id")):
+        return False
+    same_day = camp.get("date") == item.get("date")
+    same_city = city_key(camp.get("city")) == city_key(item.get("city"))
+    org = normalize(camp.get("organizer"))
+    same_org = bool(org) and org == normalize(item.get("organizer"))
+    similar_name = SequenceMatcher(None, normalize(camp.get("name")), normalize(item.get("name"))).ratio() >= .72
+    return (same_day and (same_city or same_org or similar_name)) or (same_org and similar_name)
+
 def normalize_url(value):
     if not isinstance(value, str):
         return ""
@@ -69,12 +89,12 @@ def normalize_url(value):
         for key, val in urllib.parse.parse_qsl(
             parsed.query, keep_blank_values=True
         )
-        if not key.lower().startswith("utm_")
+        if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid", "lang", "language", "locale"}
     ]
 
     return urllib.parse.urlunsplit((
         parsed.scheme.lower(),
-        parsed.netloc.lower(),
+        parsed.netloc.lower().removeprefix("www."),
         parsed.path.rstrip("/"),
         urllib.parse.urlencode(sorted(params)),
         ""
@@ -111,7 +131,7 @@ def get_listings():
 
 def update_listing(camp_id, updates):
     query = urllib.parse.urlencode({
-        "id": "eq." + camp_id,
+        "id": "eq." + str(camp_id),
         "status": "eq.pending"
     })
 
@@ -157,7 +177,7 @@ def eligible_for_review(camp):
 def verify_camp(camp, existing):
     fields = [
         "id", "name", "sport", "type", "city",
-        "date", "end", "organizer", "address",
+        "date", "end", "organizer", "region", "address",
         "zip_code", "county", "min", "max",
         "grade_range", "price", "price_max",
         "price_details", "schedule_details",
@@ -176,12 +196,15 @@ def verify_camp(camp, existing):
             "city": item["city"],
             "date": item["date"],
             "organizer": item["organizer"],
-            "status": item["status"]
+            "status": item["status"],
+            "end": item.get("end"),
+            "sport": item.get("sport"),
+            "type": item.get("type"),
+            "schedule_details": item.get("schedule_details"),
+            "url": item.get("url")
         }
         for item in existing
-        if item["id"] != camp["id"]
-        and normalize(item["city"]) == normalize(camp["city"])
-        and item["date"] == camp["date"]
+        if possible_match(camp, item)
     ]
 
     prompt = f"""
@@ -226,7 +249,7 @@ def verify_camp(camp, existing):
     Identify incorrect, conflicting or unsupported
     optional fields in clear_fields.
 
-    Never invent replacement information.
+    Research missing fields and propose corrections only when directly supported by an official source. Return suggested_updates as an array of objects with field, value, source_url, evidence (a short specific supporting fact). Use actual JSON numbers for ages and prices, ISO YYYY-MM-DD for dates, strings for other fields. Do not guess age from grade or price from unrelated sessions. Never invent replacement information. A proposed essential correction requires needs_review. Check weekday/date consistency, Illinois location and separate sessions. If a pending duplicate exists, prefer the earlier record ID as canonical; never mark both records duplicate. Cite the exact event page in your response annotations, including sources for corrections.
     Unknown prices must never be treated as free.
 
     An official organizer event page is acceptable
@@ -253,6 +276,7 @@ def verify_camp(camp, existing):
     official_source: supporting URL or null
     evidence: array of specific supporting facts
     duplicate_id: matching record ID or null
+    suggested_updates: array of supported correction objects as specified above
     clear_fields: array of optional database fields
     that should be cleared
 
@@ -342,7 +366,7 @@ def verify_camp(camp, existing):
     source = review.get("official_source") or ""
     evidence = review.get("evidence")
 
-    all_source_urls = cited_urls
+    all_source_urls = cited_urls | researched_urls
 
     source_confirmed = (
         isinstance(source, str)
@@ -378,7 +402,7 @@ def verify_camp(camp, existing):
             None
         )
 
-        if not match or match["status"] == "rejected":
+        if not match or match["status"] not in ("approved", "pending") or (match["status"] == "pending" and str(match["id"]) >= str(camp["id"])):
             review["decision"] = "needs_review"
             review["duplicate_id"] = None
 
@@ -393,6 +417,39 @@ def verify_camp(camp, existing):
         and field in OPTIONAL_FIELDS
     })
 
+    proposals = []
+    raw = review.get("suggested_updates")
+    for proposal in raw if isinstance(raw, list) else []:
+        if not isinstance(proposal, dict):
+            continue
+        field, value = proposal.get("field"), proposal.get("value")
+        url, fact = proposal.get("source_url"), proposal.get("evidence")
+        if not isinstance(field, str) or field not in CORRECTION_FIELDS or not isinstance(url, str) or not url.startswith("https://") or not isinstance(fact, str) or not fact.strip():
+            continue
+        if not any(normalize_url(url) == normalize_url(u) for u in cited_urls):
+            continue
+        if field in {"min", "max"}:
+            valid = type(value) is int and 1 <= value <= 18
+        elif field in {"price", "price_max"}:
+            valid = type(value) in (int, float) and 0 <= value < float("inf")
+        elif field in {"date", "end", "registration_deadline"}:
+            try:
+                valid = isinstance(value, str) and datetime.strptime(value, "%Y-%m-%d").date().isoformat() == value
+            except (ValueError, TypeError):
+                valid = False
+        else:
+            valid = isinstance(value, str) and bool(value.strip())
+            if field in {"url", "source_url"}:
+                valid = valid and value.startswith("https://")
+            if field == "region":
+                valid = valid and value in {"Northern Illinois", "Central Illinois", "Southern Illinois"}
+        if valid and value != camp.get(field):
+            proposals.append({"field": field, "value": value, "source_url": url, "evidence": fact})
+    review["suggested_updates"] = proposals
+    review["verification_version"] = MODEL_VERSION
+    if review["decision"] == "verified" and (review["clear_fields"] or any(p["field"] not in OPTIONAL_FIELDS or camp.get(p["field"]) not in (None, "") for p in proposals)):
+        review["decision"] = "needs_review"
+        review["reason"] = "Stored listing needs correction before approval. " + str(review.get("reason") or "")
     review["camp_id"] = camp["id"]
     review["camp_name"] = camp["name"]
     review["review_date"] = TODAY
@@ -477,7 +534,7 @@ def save_review(camp, review):
 
 
 def main():
-    print("Starting Athlete Avenue verification V4...")
+    print("Starting Athlete Avenue verification V5...")
 
     existing = get_listings()
 
@@ -494,6 +551,7 @@ def main():
     eligible.sort(
         key=lambda camp: (
             (camp.get("verification_attempts") or 0),
+            city_key(camp.get("city")) not in PEORIA,
             camp.get("date", ""),
             camp["id"]
         )
